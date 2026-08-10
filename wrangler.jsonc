@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gengrail-ebay-sandbox",
+  "main": "worker.js",
+  "compatibility_date": "2026-08-10",
+  "vars": {
+    "APP_URL": "https://jackdav91.github.io/gengrail-business-log/",
+    "APP_ORIGIN": "https://jackdav91.github.io",
+    "EBAY_CLIENT_ID": "PASTE_YOUR_SANDBOX_CLIENT_ID_HERE",
+    "EBAY_RUNAME": "PASTE_YOUR_SANDBOX_OAUTH_RUNAME_HERE"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "EBAY_AUTH",
+      "id": "PASTE_YOUR_KV_NAMESPACE_ID_HERE"
+    }
+  ]
+}
