@@ -198,7 +198,6 @@ async function handleStart(request, env) {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", SCOPES.join(" "));
   url.searchParams.set("state", state);
-  url.searchParams.set("locale", "en-GB");
 
   return Response.redirect(url.toString(), 302);
 }
