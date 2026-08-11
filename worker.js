@@ -293,6 +293,45 @@ async function handlePolicies(env) {
   }, payment.ok && fulfillment.ok && returns.ok ? 200 : 502);
 }
 
+async function handleInventoryLocations(env) {
+  const ebay = await ebayFetch(env, "/sell/inventory/v1/location?limit=100");
+  return json({ ok: ebay.ok, status: ebay.status, data: ebay.data },
+    ebay.ok ? 200 : ebay.status || 502);
+}
+
+async function handleCreateInventoryLocation(request, env) {
+  let body;
+  try { body = await request.json(); }
+  catch {
+    return json({ ok:false, error:"invalid_json", message:"Request body must be valid JSON." }, 400);
+  }
+
+  const merchantLocationKey = String(body?.merchantLocationKey || "").trim();
+  if (!merchantLocationKey) {
+    return json({ ok:false, error:"merchant_location_key_required", message:"merchantLocationKey is required." }, 400);
+  }
+  if (!body?.location || typeof body.location !== "object") {
+    return json({ ok:false, error:"location_required", message:"location is required." }, 400);
+  }
+
+  const payload = {
+    location: body.location,
+    locationTypes: Array.isArray(body.locationTypes) && body.locationTypes.length ? body.locationTypes : ["WAREHOUSE"],
+    name: String(body?.name || "Gengrail TCG"),
+    merchantLocationStatus: body?.merchantLocationStatus || "ENABLED"
+  };
+  if (body?.phone) payload.phone = String(body.phone);
+  if (body?.specialHours) payload.specialHours = body.specialHours;
+  if (body?.operatingHours) payload.operatingHours = body.operatingHours;
+
+  const ebay = await ebayFetch(env,
+    "/sell/inventory/v1/location/" + encodeURIComponent(merchantLocationKey),
+    { method:"POST", body:JSON.stringify(payload) });
+
+  return json({ ok:ebay.ok, status:ebay.status, merchantLocationKey, data:ebay.data },
+    ebay.ok ? 200 : ebay.status || 502);
+}
+
 async function handleOrders(request, env) {
   const url = new URL(request.url);
   const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 20)));
@@ -339,6 +378,10 @@ export default {
         response = await handleStatus(env);
       } else if (url.pathname === "/api/ebay/policies" && request.method === "GET") {
         response = await handlePolicies(env);
+      } else if (url.pathname === "/api/ebay/inventory-locations" && request.method === "GET") {
+        response = await handleInventoryLocations(env);
+      } else if (url.pathname === "/api/ebay/inventory-location" && request.method === "POST") {
+        response = await handleCreateInventoryLocation(request, env);
       } else if (url.pathname === "/api/ebay/orders" && request.method === "GET") {
         response = await handleOrders(request, env);
       } else if (url.pathname === "/api/ebay/disconnect" && request.method === "POST") {
