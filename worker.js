@@ -1,5 +1,5 @@
 /*
-  Gengrail TCG — eBay Sandbox OAuth backend
+  Gengrail TCG — eBay Production OAuth backend
   Cloudflare Worker + Workers KV
 
   Secrets:
@@ -15,8 +15,8 @@
     EBAY_AUTH
 */
 
-const EBAY_AUTH_URL = "https://auth.sandbox.ebay.com/oauth2/authorize";
-const EBAY_API = "https://api.sandbox.ebay.com";
+const EBAY_AUTH_URL = "https://auth.ebay.com/oauth2/authorize";
+const EBAY_API = "https://api.ebay.com";
 const TOKEN_URL = EBAY_API + "/identity/v1/oauth2/token";
 
 const SCOPES = [
@@ -25,7 +25,7 @@ const SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.fulfillment"
 ];
 
-const TOKEN_KEY = "sandbox:ebay_tokens";
+const TOKEN_KEY = "production:ebay_tokens";
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data, null, 2), {
@@ -190,7 +190,7 @@ async function ebayFetch(env, path, options = {}) {
 
 async function handleStart(request, env) {
   const state = randomState();
-  await env.EBAY_AUTH.put("state:" + state, "1", { expirationTtl: 600 });
+  await env.EBAY_AUTH.put("production:state:" + state, "1", { expirationTtl: 600 });
 
   const url = new URL(EBAY_AUTH_URL);
   url.searchParams.set("client_id", env.EBAY_CLIENT_ID);
@@ -223,7 +223,7 @@ async function handleCallback(request, env) {
     }, 400);
   }
 
-  const savedState = await env.EBAY_AUTH.get("state:" + state);
+  const savedState = await env.EBAY_AUTH.get("production:state:" + state);
   if (!savedState) {
     return json({
       ok: false,
@@ -231,7 +231,7 @@ async function handleCallback(request, env) {
       message: "OAuth state is missing, invalid or expired."
     }, 400);
   }
-  await env.EBAY_AUTH.delete("state:" + state);
+  await env.EBAY_AUTH.delete("production:state:" + state);
 
   try {
     const tokenResponse = await exchangeCode(env, code);
@@ -254,14 +254,14 @@ async function handleStatus(env) {
   if (!tokens?.refresh_token) {
     return json({
       ok: true,
-      environment: "sandbox",
+      environment: "production",
       connected: false
     });
   }
 
   return json({
     ok: true,
-    environment: "sandbox",
+    environment: "production",
     connected: true,
     accessTokenUsable: Number(tokens.access_expires_at || 0) > Date.now() + 120000,
     accessExpiresAt: tokens.access_expires_at ? new Date(tokens.access_expires_at).toISOString() : null,
@@ -304,48 +304,6 @@ async function handleOrders(request, env) {
   }, ebay.ok ? 200 : ebay.status || 502);
 }
 
-
-// eBay Marketplace Account Deletion notification endpoint.
-// Cloudflare secret required: EBAY_DELETION_TOKEN
-// eBay endpoint value: https://gengrail-ebay-backend.gengrailtcg.workers.dev/ebay/account-deletion
-const EBAY_DELETION_ENDPOINT = "https://gengrail-ebay-backend.gengrailtcg.workers.dev/ebay/account-deletion";
-
-async function sha256Hex(value) {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function handleAccountDeletion(request, env) {
-  if (!env.EBAY_DELETION_TOKEN) {
-    return json({ ok: false, error: "deletion_token_missing" }, 500);
-  }
-
-  if (request.method === "GET") {
-    const url = new URL(request.url);
-    const challengeCode = url.searchParams.get("challenge_code");
-    if (!challengeCode) {
-      return json({ ok: true, endpoint: "ebay_account_deletion" });
-    }
-
-    const challengeResponse = await sha256Hex(
-      challengeCode + env.EBAY_DELETION_TOKEN + EBAY_DELETION_ENDPOINT
-    );
-    return json({ challengeResponse });
-  }
-
-  if (request.method === "POST") {
-    let payload = null;
-    try { payload = await request.json(); } catch {}
-
-    // Acknowledge promptly. Later, when Gengrail persists eBay user data,
-    // deletion processing can be attached here using payload.notification.data.
-    return json({ ok: true, acknowledged: true, notificationId: payload?.notification?.notificationId || null });
-  }
-
-  return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "GET, POST" });
-}
-
 export default {
   async fetch(request, env) {
     const missing = requireConfig(env);
@@ -369,8 +327,8 @@ export default {
       if (url.pathname === "/" || url.pathname === "/health") {
         response = json({
           ok: true,
-          service: "Gengrail eBay Sandbox Backend",
-          environment: "sandbox"
+          service: "Gengrail eBay Production Backend",
+          environment: "production"
         });
       } else if (url.pathname === "/oauth/start" && request.method === "GET") {
         // Navigation endpoint: no CORS needed for the redirect itself.
@@ -385,8 +343,6 @@ export default {
         response = await handleOrders(request, env);
       } else if (url.pathname === "/api/ebay/disconnect" && request.method === "POST") {
         response = await handleDisconnect(env);
-      } else if (url.pathname === "/ebay/account-deletion" && (request.method === "GET" || request.method === "POST")) {
-        return handleAccountDeletion(request, env);
       } else {
         response = json({ ok: false, error: "not_found" }, 404);
       }
